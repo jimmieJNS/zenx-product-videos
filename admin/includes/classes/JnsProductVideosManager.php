@@ -4,6 +4,8 @@ if (!defined('IS_ADMIN_FLAG')) { die('Illegal Access'); }
 
 class JnsProductVideosManager
 {
+    public static function table(): string { return (defined('DB_PREFIX') ? DB_PREFIX : '') . 'products_videos'; }
+
     public const MAX_FILES = 10;
     public const MAX_POSTER_BYTES = 10485760; // 10 MB
 
@@ -16,7 +18,7 @@ class JnsProductVideosManager
     public static function ensureSchema(): void
     {
         global $db;
-        $db->Execute("CREATE TABLE IF NOT EXISTS products_videos (
+        $db->Execute("CREATE TABLE IF NOT EXISTS " . self::table() . " (
             id INT NOT NULL AUTO_INCREMENT,
             products_id INT NOT NULL,
             youtube_id TEXT NULL,
@@ -24,7 +26,7 @@ class JnsProductVideosManager
             PRIMARY KEY (id)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
         $columns = [];
-        $r = $db->Execute("SHOW COLUMNS FROM products_videos");
+        $r = $db->Execute("SHOW COLUMNS FROM " . self::table());
         while (!$r->EOF) { $columns[$r->fields['Field']] = true; $r->MoveNext(); }
         $add = [
             'video_type' => "VARCHAR(20) NOT NULL DEFAULT 'youtube'",
@@ -41,16 +43,16 @@ class JnsProductVideosManager
         ];
         foreach ($add as $name => $definition) {
             if (!isset($columns[$name])) {
-                $db->Execute("ALTER TABLE products_videos ADD COLUMN `$name` $definition");
+                $db->Execute("ALTER TABLE " . self::table() . " ADD COLUMN `$name` $definition");
             }
         }
         $indexes = [];
-        $r = $db->Execute("SHOW INDEX FROM products_videos");
+        $r = $db->Execute("SHOW INDEX FROM " . self::table());
         while (!$r->EOF) { $indexes[$r->fields['Key_name']] = true; $r->MoveNext(); }
         if (!isset($indexes['idx_jns_product_videos_product_sort'])) {
-            $db->Execute("ALTER TABLE products_videos ADD INDEX idx_jns_product_videos_product_sort (products_id, status, sort_order, id)");
+            $db->Execute("ALTER TABLE " . self::table() . " ADD INDEX idx_jns_product_videos_product_sort (products_id, status, sort_order, id)");
         }
-        $db->Execute("UPDATE products_videos SET video_type='youtube' WHERE video_type='' OR video_type IS NULL");
+        $db->Execute("UPDATE " . self::table() . " SET video_type='youtube' WHERE video_type='' OR video_type IS NULL");
     }
 
     public static function videos(int $productsId): array
@@ -58,7 +60,7 @@ class JnsProductVideosManager
         global $db;
         self::ensureSchema();
         $rows = [];
-        $r = $db->Execute("SELECT * FROM products_videos WHERE products_id=" . $productsId . " ORDER BY sort_order, id");
+        $r = $db->Execute("SELECT * FROM " . self::table() . " WHERE products_id=" . $productsId . " ORDER BY sort_order, id");
         while (!$r->EOF) { $rows[] = $r->fields; $r->MoveNext(); }
         return $rows;
     }
@@ -105,7 +107,7 @@ class JnsProductVideosManager
     public static function nextSortOrder(int $productsId): int
     {
         global $db;
-        $r = $db->Execute("SELECT COALESCE(MAX(sort_order), -1) + 1 AS next_sort FROM products_videos WHERE products_id=" . $productsId);
+        $r = $db->Execute("SELECT COALESCE(MAX(sort_order), -1) + 1 AS next_sort FROM " . self::table() . " WHERE products_id=" . $productsId);
         return $r->EOF ? 0 : (int)$r->fields['next_sort'];
     }
 
@@ -126,7 +128,7 @@ class JnsProductVideosManager
             'date_added' => 'now()',
             'last_modified' => 'now()',
         ];
-        zen_db_perform('products_videos', $data);
+        zen_db_perform(self::table(), $data);
         return (int)$db->insert_ID();
     }
 
@@ -194,7 +196,7 @@ class JnsProductVideosManager
             $title = trim(str_replace(['_', '-'], ' ', pathinfo($valid['name'], PATHINFO_FILENAME)));
         }
         try {
-            zen_db_perform('products_videos', [
+            zen_db_perform(self::table(), [
                 'products_id' => $productsId,
                 'youtube_id' => '',
                 'dimensions' => '530x320',
@@ -244,7 +246,7 @@ class JnsProductVideosManager
     {
         global $db;
         self::ensureSchema();
-        zen_db_perform('products_videos', [
+        zen_db_perform(self::table(), [
             'title' => mb_substr(trim($title), 0, 255),
             'sort_order' => $sortOrder,
             'status' => $status ? 1 : 0,
@@ -257,7 +259,7 @@ class JnsProductVideosManager
         global $db;
         $old = self::video($productsId, $videoId);
         if (!$old) throw new RuntimeException('Video not found.');
-        zen_db_perform('products_videos', ['poster_image' => $poster, 'last_modified' => 'now()'], 'update', 'id=' . $videoId . ' AND products_id=' . $productsId);
+        zen_db_perform(self::table(), ['poster_image' => $poster, 'last_modified' => 'now()'], 'update', 'id=' . $videoId . ' AND products_id=' . $productsId);
         if (!empty($old['poster_image']) && $old['poster_image'] !== $poster) {
             self::deleteStoredFileIfUnused((string)$old['poster_image'], 'poster_image');
         }
@@ -268,7 +270,7 @@ class JnsProductVideosManager
         global $db;
         $row = self::video($productsId, $videoId);
         if (!$row) throw new RuntimeException('Video not found.');
-        $db->Execute("DELETE FROM products_videos WHERE id=" . $videoId . " AND products_id=" . $productsId);
+        $db->Execute("DELETE FROM " . self::table() . " WHERE id=" . $videoId . " AND products_id=" . $productsId);
         if (($row['video_type'] ?? '') === 'upload' && !empty($row['video_url'])) {
             self::deleteStoredFileIfUnused((string)$row['video_url'], 'video_url');
         }
@@ -281,7 +283,7 @@ class JnsProductVideosManager
     {
         global $db;
         self::ensureSchema();
-        $r = $db->Execute("SELECT * FROM products_videos WHERE id=" . $videoId . " AND products_id=" . $productsId . " LIMIT 1");
+        $r = $db->Execute("SELECT * FROM " . self::table() . " WHERE id=" . $videoId . " AND products_id=" . $productsId . " LIMIT 1");
         return $r->EOF ? null : $r->fields;
     }
 
@@ -289,7 +291,7 @@ class JnsProductVideosManager
     {
         global $db;
         if (!preg_match('#^product_videos/\d+/(?:posters/)?[A-Za-z0-9._-]+$#', $relative)) return;
-        $r = $db->Execute("SELECT COUNT(*) AS total FROM products_videos WHERE `$column`='" . zen_db_input($relative) . "'");
+        $r = $db->Execute("SELECT COUNT(*) AS total FROM " . self::table() . " WHERE `$column`='" . zen_db_input($relative) . "'");
         if (!$r->EOF && (int)$r->fields['total'] > 0) return;
         $path = DIR_FS_CATALOG_IMAGES . $relative;
         if (is_file($path)) @unlink($path);

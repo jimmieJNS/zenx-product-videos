@@ -1,55 +1,55 @@
-# zenX Product Videos — Instructions
-
-Version v1.0.0 · Requires Zen Cart 2.2.0, 2.2.1 or 2.2.2 · Author: zenX
+# zenX Product Videos — Instructions (v1.0.0)
 
 ## What it does
 
-Admin manager for multiple product videos: MP4/WebM uploads, YouTube/Vimeo links, titles, posters, ordering, and gallery slides. This package is the admin data manager only — see the note below about the storefront display.
-
-## Requirements
-
-Zen Cart 2.2.x only. **Storefront gallery display requires the zenX template** (or a template that reads the product videos tables this plugin creates). On any other template, the admin side works but shoppers will not see the videos unless your template is adapted to display them.
+Multiple videos per product from the admin product-edit page: MP4/WebM uploads (posters, titles, ordering) and YouTube/Vimeo links. Rendering on the product page is done by your template using the stored rows; this plugin provides the admin manager and data.
 
 ## Install
 
-1. In your Zen Cart admin, go to **Modules > Plugin Manager**.
-2. If the plugin is already listed, skip to step 4. Otherwise, upload the
-   plugin folder (`JnsProductVideos`) into your store's
-   `zc_plugins/` directory, keeping the version folder inside it
-   (`zc_plugins/JnsProductVideos/v1.0.0/`).
-3. In **Modules > Plugin Manager**, find the plugin in the list and click
-   **Install**. The installer creates the tables and settings it needs.
-4. If your admin profile does not see the new menu item, go to
-   **Admin > Admins > Admin Profiles**, edit your profile, and tick the
-   new page.
-5. Test on a copy of your store first if you can, and take a backup
-   (files + database) before installing any plugin.
+1. Back up your store files and database.
+2. Unzip the package and copy the `JnsProductVideos` folder into your store so the plugin files sit at exactly `zc_plugins/JnsProductVideos/v1.0.0/` (i.e. `zc_plugins/JnsProductVideos/v1.0.0/manifest.php` must exist). Do not copy the `admin/` or `catalog/` folders into your store root — encapsulated plugins load from `zc_plugins/` only.
+3. In Zen Cart admin go to **Modules > Plugin Manager**, find **zenX Product Videos** (v1.0.0), and click **Install**, then make sure it shows as enabled/installed.
+4. Grant the plugin's admin page (if any) to other admin profiles under Admin Access if needed; the superuser profile is granted automatically.
+
+## Configure / use
+
+Configuration > Product Videos > Maximum Uploaded Product Video Size (MB) (`JNS_PRODUCT_VIDEOS_MAX_MB`, default 200). PHP `upload_max_filesize`/`post_max_size` must be at least that large. Uploads go to `images/product_videos/<products_id>/` (posters in `posters/`).
+
+## Upgrade
+
+1. Back up files and database.
+2. Copy the new version folder alongside the old one (`zc_plugins/JnsProductVideos/<new-version>/`), then in **Modules > Plugin Manager** install/upgrade to the new version. Do not uninstall first — uninstalling removes settings (see below).
+3. After Plugin Manager shows the new version installed, the old version folder may be deleted.
+4. Reinstalling this same version (v1.0.0): replace the files in `zc_plugins/JnsProductVideos/v1.0.0/` and re-run Install in Plugin Manager if prompted; existing data and settings are preserved (installers are idempotent and never overwrite existing configuration values).
 
 ## Uninstall
 
-Go to **Modules > Plugin Manager**, select the plugin and click
-**Uninstall**. Uninstalling removes the plugin's files from the store
-and its admin pages. Check the plugin's own notes below for anything
-it stores in the database that uninstalling does or does not remove.
+In **Modules > Plugin Manager**, click **Uninstall** for zenX Product Videos, then optionally delete the `zc_plugins/JnsProductVideos/v1.0.0/` folder. No core files were edited, so nothing else needs reverting.
 
-## Configure
+### Data retained on uninstall
 
-There are no settings to configure, except the maximum upload size, which is set by the `JNS_PRODUCT_VIDEOS_MAX_MB` configuration value if your installer created it. Video file size is also limited by your server's PHP upload limits.
+`<DB_PREFIX>products_videos` table (all video rows), uploaded files under `images/product_videos/`, and the `Product Videos` configuration group. Only `JNS_PRODUCT_VIDEOS_MAX_MB` and the admin page registration are removed.
 
-## How to use it
+## Purge (delete retained data permanently)
 
-1. Open the product videos manager in admin and pick the product.
-2. Add a video: upload an MP4/WebM file, or paste a YouTube or Vimeo link, with a title and optional poster image.
-3. Drag videos into the order you want them shown and save.
+Only do this after uninstalling, with a fresh database backup. In the SQL below replace `<DB_PREFIX>` with your store's table prefix from `includes/configure.php` (`DB_PREFIX`, often empty — then just remove the placeholder).
 
-Day to day: add a manufacturer's video or your own demo video when a product has one, so shoppers can see the product in use.
+```sql
+DROP TABLE IF EXISTS `<DB_PREFIX>products_videos`;
+DELETE FROM `<DB_PREFIX>configuration` WHERE configuration_key = 'JNS_PRODUCT_VIDEOS_MAX_MB';
+DELETE FROM `<DB_PREFIX>configuration_group` WHERE configuration_group_title = 'Product Videos';
+```
+
+Also remove any leftover admin-page rows if present: `DELETE FROM `<DB_PREFIX>admin_pages` WHERE page_key LIKE 'toolsJns%';` — only for this plugin's page key, and only if you are sure no other zenX plugin uses it.
+
+## External services
+
+YouTube and Vimeo only when an admin adds such a link: the storefront/template embeds or links `youtube.com`/`youtu.be`/`i.ytimg.com` thumbnails and `vimeo.com`/`player.vimeo.com` per the stored video; no API key and no server-side call to either service. Uploaded MP4/WebM files are served from your own store. No other external service.
 
 ## Notes and conflicts
 
-Large video files are best hosted on YouTube or Vimeo and linked, rather than uploaded to your store. If your template does not show the videos, the data is still stored.
-## Tested on a clean store
+No core files are edited; the panel is added via the `NOTIFY_ADMIN_PRODUCT_COLLECT_INFO_EXTRA_INPUTS` notifier. Table name honors `DB_PREFIX`.
 
-Test-installed Dec 11, 2026 on a fresh Zen Cart 2.2.2 store with only the demo catalog, with the zenX template installed. Same fix as Product Tabs: the Tools menu link originally answered `POST required` (HTTP 405); it now shows a short page pointing to the product edit page. Verified end to end: a YouTube link added from the product edit page shows in the product page gallery on the storefront.
+## License
 
----
-*zenX plugin for Zen Cart. Install on a test copy of your store first, and keep a backup.*
+GPL-2.0 — see LICENSE.
