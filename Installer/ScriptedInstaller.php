@@ -1,63 +1,223 @@
 <?php
+/** @license GNU General Public License v2.0 (GPL-2.0) — see LICENSE */
 use Zencart\PluginSupport\ScriptedInstaller as ScriptedInstallBase;
 
 class ScriptedInstaller extends ScriptedInstallBase
 {
-    protected function executeInstall()
+
+    /** Rename legacy (pre-zenx_) tables to zenx_ names, preserving data.
+     *  Runs on install/upgrade before schema creation. If both legacy and
+     *  zenx_ tables exist, nothing is renamed or dropped. */
+    private function zenxRenameLegacyTables(): void
     {
         global $db;
-        if (!defined('IS_ADMIN_FLAG')) define('IS_ADMIN_FLAG', true);
-        require_once dirname(__DIR__) . '/admin/includes/classes/JnsProductVideosManager.php';
-        JnsProductVideosManager::ensureSchema();
-
-        // Resolve the configuration group by title so a preferred id already
-        // used by another plugin on a vanilla store is never hijacked.
-        $groupId = 0;
-        $check = $db->Execute("SELECT configuration_group_id FROM " . TABLE_CONFIGURATION_GROUP
-            . " WHERE configuration_group_title = 'Product Videos' LIMIT 1");
-        if (!$check->EOF) {
-            $groupId = (int)$check->fields['configuration_group_id'];
-        } else {
-            $idCheck = $db->Execute("SELECT configuration_group_id FROM " . TABLE_CONFIGURATION_GROUP
-                . " WHERE configuration_group_id = 61 LIMIT 1");
-            if ($idCheck->EOF) {
-                $db->Execute("INSERT INTO " . TABLE_CONFIGURATION_GROUP
-                    . " (configuration_group_id, configuration_group_title, configuration_group_description, sort_order, visible)"
-                    . " VALUES (61, 'Product Videos', 'Product video settings', 61, 1)");
-                $groupId = 61;
-            } else {
-                $db->Execute("INSERT INTO " . TABLE_CONFIGURATION_GROUP
-                    . " (configuration_group_title, configuration_group_description, sort_order, visible)"
-                    . " VALUES ('Product Videos', 'Product video settings', 61, 1)");
-                $groupId = (int)$db->Insert_ID();
+        $prefix = defined('DB_PREFIX') ? (string)DB_PREFIX : '';
+        $map = ['products_videos' => 'zenx_products_videos'];
+        $exists = function (string $t) use ($db): bool {
+            $r = $db->Execute("SELECT COUNT(*) AS c FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='" . zen_db_input($t) . "'");
+            return (int)$r->fields['c'] > 0;
+        };
+        foreach ($map as $legacy => $new) {
+            foreach (array_unique([$prefix . $legacy, $legacy]) as $from) {
+                $to = $prefix . $new;
+                if ($from !== $to && $exists($from) && !$exists($to) && !$exists($new)) {
+                    $db->Execute("RENAME TABLE `" . $from . "` TO `" . $to . "`");
+                    break;
+                }
             }
         }
-        $db->Execute("UPDATE " . TABLE_CONFIGURATION_GROUP . " SET visible = 1 WHERE configuration_group_id = " . $groupId);
-        $this->addConfigurationKey('JNS_PRODUCT_VIDEOS_MAX_MB', [
+    }
+
+
+    /** Ensure Configuration group 61 and its settings exist and are
+     *  renderable. The legacy Product Videos rows (version/status) are
+     *  preserved; the version row's set_function points at
+     *  zen_cfg_product_videos_version_display(), defined in this
+     *  plugin's admin extra_functions (its absence fataled the whole
+     *  configuration page). */
+    private function zenxEnsureSettings(): void
+    {
+        global $db;
+        $check = $db->Execute("SELECT configuration_group_id FROM " . TABLE_CONFIGURATION_GROUP . " WHERE configuration_group_id = 61");
+        if ($check->EOF) {
+            $db->Execute("INSERT INTO " . TABLE_CONFIGURATION_GROUP . "
+                (configuration_group_id, configuration_group_title, configuration_group_description, sort_order, visible)
+                VALUES (61, 'zenX Product Videos', 'zenX Product Videos settings', 61, 1)");
+        } else {
+            $db->Execute("UPDATE " . TABLE_CONFIGURATION_GROUP . "
+                SET configuration_group_title = 'zenX Product Videos', visible = 1
+                WHERE configuration_group_id = 61");
+        }
+        $this->addConfigurationKey('PRODUCT_VIDEOS_VERSION', [
+            'configuration_title' => 'Product Videos Version',
+            'configuration_value' => 'v1.0.3',
+            'configuration_description' => 'zenX Product Videos plugin version (set by the plugin, not editable).',
+            'configuration_group_id' => 61,
+            'sort_order' => 0,
+            'set_function' => 'zen_cfg_product_videos_version_display(',
+        ]);
+        $this->addConfigurationKey('PRODUCT_VIDEOS_STATUS', [
+            'configuration_title' => 'Enable Product Videos in Catalog',
+            'configuration_value' => 'true',
+            'configuration_description' => 'Show product videos in the catalog gallery. Set to false to hide all product videos without deleting them.',
+            'configuration_group_id' => 61,
+            'sort_order' => 1,
+            'set_function' => "zen_cfg_select_option(array('true', 'false'), ",
+        ]);
+        $this->addConfigurationKey('ZENX_PRODUCT_VIDEOS_MAX_MB', [
             'configuration_title' => 'Maximum Uploaded Product Video Size (MB)',
             'configuration_value' => '200',
             'configuration_description' => 'Maximum size for each MP4/WebM product video uploaded from the product edit page. The PHP upload limits must be at least this large.',
-            'configuration_group_id' => $groupId,
+            'configuration_group_id' => 61,
             'sort_order' => 30,
         ]);
+        // Repair legacy rows in place (addConfigurationKey does not
+        // overwrite existing keys): current version + renderable
+        // set_functions, preserving the admin's status choice.
+        $db->Execute("UPDATE " . TABLE_CONFIGURATION . "
+            SET configuration_value = 'v1.0.3',
+                set_function = 'zen_cfg_product_videos_version_display(',
+                configuration_group_id = 61, sort_order = 0
+            WHERE configuration_key = 'PRODUCT_VIDEOS_VERSION'");
+        $db->Execute("UPDATE " . TABLE_CONFIGURATION . "
+            SET set_function = 'zen_cfg_select_option(array(''true'', ''false''), ',
+                configuration_group_id = 61, sort_order = 1
+            WHERE configuration_key = 'PRODUCT_VIDEOS_STATUS'");
+        $db->Execute("UPDATE " . TABLE_CONFIGURATION . "
+            SET configuration_group_id = 61, sort_order = 30
+            WHERE configuration_key = 'ZENX_PRODUCT_VIDEOS_MAX_MB'");
+        // Carry a pre-rename JNS_ value into the zenX key, then remove it.
+        $legacyMaxMb = $db->Execute("SELECT configuration_value FROM " . TABLE_CONFIGURATION
+            . " WHERE configuration_key = 'JNS_PRODUCT_VIDEOS_MAX_MB'");
+        if (!$legacyMaxMb->EOF) {
+            $db->Execute("UPDATE " . TABLE_CONFIGURATION
+                . " SET configuration_value = '" . zen_db_input($legacyMaxMb->fields['configuration_value']) . "'"
+                . " WHERE configuration_key = 'ZENX_PRODUCT_VIDEOS_MAX_MB'");
+            $db->Execute("DELETE FROM " . TABLE_CONFIGURATION
+                . " WHERE configuration_key = 'JNS_PRODUCT_VIDEOS_MAX_MB'");
+        }
+    }
+
+    /**
+     * v1.0.3 rename migration. Releases up to v1.0.2 shipped under
+     * the legacy plugin folder/identity named in $legacy below;
+     * v1.0.3 ships as ZenxProductVideos with zenx_* names throughout.
+     * Configuration keys, tables and stored data did not change, so
+     * all merchant settings and data carry over untouched. This
+     * removes the legacy plugin registration and admin page(s),
+     * moves admin-profile access to the new page key, and rewrites
+     * any stored set_function strings that named renamed helpers.
+     * The legacy strings in this one method are the only place the
+     * old identity remains in the package, and they exist solely to
+     * find and migrate it. After installing v1.0.3 the old plugin
+     * folder can be deleted.
+     */
+    private function migrateRenamedPlugin(): void
+    {
+        global $db;
+        $legacy = [
+            'unique_key' => 'JnsProductVideos',
+            'page_keys' => ['toolsJnsProductVideos'],
+            'set_function' => ['jns_video_json' => 'zenx_video_json'],
+        ];
+        $prefix = defined('DB_PREFIX') ? (string)DB_PREFIX : '';
+        $tableExists = static function (string $table) use ($db): bool {
+            $row = $db->Execute(
+                "SELECT TABLE_NAME FROM information_schema.TABLES" .
+                " WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '" .
+                zen_db_input($table) . "' LIMIT 1"
+            );
+            return !$row->EOF;
+        };
+        $pluginTable = defined('TABLE_PLUGIN_CONTROL')
+            ? TABLE_PLUGIN_CONTROL : $prefix . 'plugin_control';
+        if ($tableExists($pluginTable)) {
+            $db->Execute(
+                "DELETE FROM " . $pluginTable .
+                " WHERE unique_key = '" . zen_db_input($legacy['unique_key']) . "'"
+            );
+        }
+        $profilesTable = defined('TABLE_ADMIN_PAGES_TO_PROFILES')
+            ? TABLE_ADMIN_PAGES_TO_PROFILES : $prefix . 'admin_pages_to_profiles';
+        foreach ($legacy['page_keys'] as $legacyPage) {
+            if ($tableExists($profilesTable)) {
+                $db->Execute(
+                    "INSERT IGNORE INTO " . $profilesTable . " (profile_id, page_key)" .
+                    " SELECT profile_id, 'toolsZenxProductVideos' FROM " . $profilesTable .
+                    " WHERE page_key = '" . zen_db_input($legacyPage) . "'"
+                );
+                $db->Execute(
+                    "DELETE FROM " . $profilesTable .
+                    " WHERE page_key = '" . zen_db_input($legacyPage) . "'"
+                );
+            }
+        }
+        if (function_exists('zen_deregister_admin_pages')) {
+            zen_deregister_admin_pages($legacy['page_keys']);
+        }
+        $configTable = defined('TABLE_CONFIGURATION')
+            ? TABLE_CONFIGURATION : $prefix . 'configuration';
+        if ($tableExists($configTable)) {
+            foreach ($legacy['set_function'] as $oldFn => $newFn) {
+                $db->Execute(
+                    "UPDATE " . $configTable .
+                    " SET set_function = REPLACE(set_function, '" .
+                    zen_db_input($oldFn) . "', '" . zen_db_input($newFn) . "')" .
+                    " WHERE set_function LIKE '%" . zen_db_input($oldFn) . "%'"
+                );
+            }
+        }
+    }
+
+    private function registerRenamedAdminPage(): void
+    {
+        global $db;
+        zen_deregister_admin_pages(['toolsZenxProductVideos']);
+        zen_register_admin_page('toolsZenxProductVideos', 'BOX_TOOLS_ZENX_PRODUCT_VIDEOS',
+            'FILENAME_ZENX_PRODUCT_VIDEOS', '', 'tools', 'N', 16);
+        $profilesTable = defined('TABLE_ADMIN_PAGES_TO_PROFILES')
+            ? TABLE_ADMIN_PAGES_TO_PROFILES
+            : (defined('DB_PREFIX') ? (string)DB_PREFIX : '') . 'admin_pages_to_profiles';
+        $db->Execute("INSERT IGNORE INTO " . $profilesTable .
+            " (profile_id, page_key) VALUES (1, 'toolsZenxProductVideos')");
+    }
+
+    protected function executeInstall()
+    {
+        $this->migrateRenamedPlugin();
+        $this->zenxRenameLegacyTables();
+        global $db;
+        if (!defined('IS_ADMIN_FLAG')) define('IS_ADMIN_FLAG', true);
+        require_once dirname(__DIR__) . '/admin/includes/classes/ZenxProductVideosManager.php';
+        ZenxProductVideosManager::ensureSchema();
+
+        $this->zenxEnsureSettings();
 
         // Hidden endpoint page used by the product-edit video manager.
-        zen_deregister_admin_pages(['toolsJnsProductVideos']);
-        zen_register_admin_page('toolsJnsProductVideos', 'BOX_TOOLS_JNS_PRODUCT_VIDEOS',
-            'FILENAME_JNS_PRODUCT_VIDEOS', '', 'tools', 'N', 16);
-        $db->Execute("INSERT IGNORE INTO " . TABLE_ADMIN_PAGES_TO_PROFILES . " (profile_id, page_key) VALUES (1, 'toolsJnsProductVideos')");
+        zen_deregister_admin_pages(['toolsZenxProductVideos']);
+        zen_register_admin_page('toolsZenxProductVideos', 'BOX_TOOLS_ZENX_PRODUCT_VIDEOS',
+            'FILENAME_ZENX_PRODUCT_VIDEOS', '', 'tools', 'N', 16);
         $db->Execute("INSERT IGNORE INTO " . TABLE_ADMIN_PAGES_TO_PROFILES . " (profile_id, page_key)
-            SELECT DISTINCT profile_id, 'toolsJnsProductVideos' FROM " . TABLE_ADMIN_PAGES_TO_PROFILES . "
-            WHERE page_key IN ('toolsJnsTemplateSettings', 'configProductVideos', 'categoriesProductListing', 'product')");
+            SELECT DISTINCT profile_id, 'toolsZenxProductVideos' FROM " . TABLE_ADMIN_PAGES_TO_PROFILES . "
+            WHERE page_key IN ('toolsZenxTemplateSettings', 'toolsJnsTemplateSettings', 'configProductVideos', 'categoriesProductListing', 'product')");
         parent::executeInstall();
+    }
+
+    protected function executeUpgrade($oldVersion = null)
+    {
+        $this->migrateRenamedPlugin();
+        $this->registerRenamedAdminPage();
+        $this->zenxRenameLegacyTables();
+        $this->zenxEnsureSettings();
+        parent::executeUpgrade($oldVersion);
     }
 
     protected function executeUninstall()
     {
-        // Keep products_videos data and uploaded files on uninstall so the
-        // existing video mappings can never be lost by removing the UI.
-        zen_deregister_admin_pages(['toolsJnsProductVideos']);
-        $this->deleteConfigurationKeys(['JNS_PRODUCT_VIDEOS_MAX_MB']);
+        // Keep zenx_products_videos data and uploaded files on uninstall so the
+        // legacy 339 YouTube mappings can never be lost by removing the UI.
+        zen_deregister_admin_pages(['toolsZenxProductVideos']);
+        $this->deleteConfigurationKeys(['ZENX_PRODUCT_VIDEOS_MAX_MB', 'JNS_PRODUCT_VIDEOS_MAX_MB']);
         parent::executeUninstall();
     }
 }

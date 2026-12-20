@@ -1,17 +1,21 @@
 <?php
+/** @license GNU General Public License v2.0 (GPL-2.0) — see LICENSE */
 /** zenX Product Videos: shared admin data/rendering helpers. */
 if (!defined('IS_ADMIN_FLAG')) { die('Illegal Access'); }
 
-class JnsProductVideosManager
+class ZenxProductVideosManager
 {
-    public static function table(): string { return (defined('DB_PREFIX') ? DB_PREFIX : '') . 'products_videos'; }
+    private static function table(): string
+    {
+        return (defined('DB_PREFIX') ? (string)DB_PREFIX : '') . 'zenx_products_videos';
+    }
 
     public const MAX_FILES = 10;
     public const MAX_POSTER_BYTES = 10485760; // 10 MB
 
     public static function maxVideoBytes(): int
     {
-        $mb = defined('JNS_PRODUCT_VIDEOS_MAX_MB') ? (int)JNS_PRODUCT_VIDEOS_MAX_MB : 200;
+        $mb = defined('ZENX_PRODUCT_VIDEOS_MAX_MB') ? (int)ZENX_PRODUCT_VIDEOS_MAX_MB : 200;
         return max(1, min(1024, $mb)) * 1024 * 1024;
     }
 
@@ -26,7 +30,7 @@ class JnsProductVideosManager
             PRIMARY KEY (id)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
         $columns = [];
-        $r = $db->Execute("SHOW COLUMNS FROM " . self::table());
+        $r = $db->Execute("SHOW COLUMNS FROM " . self::table() . "");
         while (!$r->EOF) { $columns[$r->fields['Field']] = true; $r->MoveNext(); }
         $add = [
             'video_type' => "VARCHAR(20) NOT NULL DEFAULT 'youtube'",
@@ -47,10 +51,10 @@ class JnsProductVideosManager
             }
         }
         $indexes = [];
-        $r = $db->Execute("SHOW INDEX FROM " . self::table());
+        $r = $db->Execute("SHOW INDEX FROM " . self::table() . "");
         while (!$r->EOF) { $indexes[$r->fields['Key_name']] = true; $r->MoveNext(); }
-        if (!isset($indexes['idx_jns_product_videos_product_sort'])) {
-            $db->Execute("ALTER TABLE " . self::table() . " ADD INDEX idx_jns_product_videos_product_sort (products_id, status, sort_order, id)");
+        if (!isset($indexes['idx_zenx_product_videos_product_sort']) && !isset($indexes['idx_jns_product_videos_product_sort'])) {
+            $db->Execute("ALTER TABLE " . self::table() . " ADD INDEX idx_zenx_product_videos_product_sort (products_id, status, sort_order, id)");
         }
         $db->Execute("UPDATE " . self::table() . " SET video_type='youtube' WHERE video_type='' OR video_type IS NULL");
     }
@@ -128,7 +132,7 @@ class JnsProductVideosManager
             'date_added' => 'now()',
             'last_modified' => 'now()',
         ];
-        zen_db_perform(self::table(), $data);
+        zen_db_perform('zenx_products_videos', $data);
         return (int)$db->insert_ID();
     }
 
@@ -196,7 +200,7 @@ class JnsProductVideosManager
             $title = trim(str_replace(['_', '-'], ' ', pathinfo($valid['name'], PATHINFO_FILENAME)));
         }
         try {
-            zen_db_perform(self::table(), [
+            zen_db_perform('zenx_products_videos', [
                 'products_id' => $productsId,
                 'youtube_id' => '',
                 'dimensions' => '530x320',
@@ -246,7 +250,7 @@ class JnsProductVideosManager
     {
         global $db;
         self::ensureSchema();
-        zen_db_perform(self::table(), [
+        zen_db_perform('zenx_products_videos', [
             'title' => mb_substr(trim($title), 0, 255),
             'sort_order' => $sortOrder,
             'status' => $status ? 1 : 0,
@@ -259,7 +263,7 @@ class JnsProductVideosManager
         global $db;
         $old = self::video($productsId, $videoId);
         if (!$old) throw new RuntimeException('Video not found.');
-        zen_db_perform(self::table(), ['poster_image' => $poster, 'last_modified' => 'now()'], 'update', 'id=' . $videoId . ' AND products_id=' . $productsId);
+        zen_db_perform('zenx_products_videos', ['poster_image' => $poster, 'last_modified' => 'now()'], 'update', 'id=' . $videoId . ' AND products_id=' . $productsId);
         if (!empty($old['poster_image']) && $old['poster_image'] !== $poster) {
             self::deleteStoredFileIfUnused((string)$old['poster_image'], 'poster_image');
         }
@@ -336,31 +340,31 @@ class JnsProductVideosManager
     {
         $token = self::e($_SESSION['securityToken'] ?? '');
         $maxMb = round(self::maxVideoBytes() / 1048576);
-        $html = '<div id="jnsProductVideos" class="well" data-products-id="' . $productsId . '" data-security-token="' . $token . '">';
+        $html = '<div id="zenxProductVideos" class="well" data-products-id="' . $productsId . '" data-security-token="' . $token . '">';
         $html .= '<h4 style="margin-top:0">Product Videos</h4>';
         $html .= '<p class="help-block">Add multiple videos to this product. Upload MP4/WebM files (up to ' . $maxMb . ' MB each, ' . self::MAX_FILES . ' at a time) or add YouTube/Vimeo links. Changes here save immediately; you do not need to save the whole product.</p>';
-        $html .= '<div class="jns-video-message" role="status" aria-live="polite"></div>';
+        $html .= '<div class="zenx-video-message" role="status" aria-live="polite"></div>';
         if ($productsId <= 0) {
             $html .= '<p class="alert alert-info">Save this new product first, then reopen it to add videos.</p></div>';
             return $html;
         }
-        $html .= '<div class="jns-video-list">' . self::renderList($productsId) . '</div>';
+        $html .= '<div class="zenx-video-list">' . self::renderList($productsId) . '</div>';
         $html .= '<hr><h5>Upload videos</h5>';
-        $html .= '<div class="form-group"><label for="jnsVideoFiles">Video files (MP4 or WebM)</label>';
-        $html .= '<input id="jnsVideoFiles" class="form-control" type="file" name="jns_video_files[]" accept="video/mp4,video/webm,.mp4,.webm" multiple></div>';
-        $html .= '<div class="form-group"><label for="jnsVideoUploadTitle">Title for uploaded video(s) <span class="text-muted">(optional; file name is used if blank)</span></label>';
-        $html .= '<input id="jnsVideoUploadTitle" class="form-control" type="text" maxlength="255"></div>';
-        $html .= '<div class="form-group"><label for="jnsVideoUploadPoster">Poster image for uploaded video(s) <span class="text-muted">(optional JPG/PNG/WebP)</span></label>';
-        $html .= '<input id="jnsVideoUploadPoster" class="form-control" type="file" accept="image/jpeg,image/png,image/webp"></div>';
-        $html .= '<button type="button" class="btn btn-primary jns-video-upload">Upload selected videos</button>';
+        $html .= '<div class="form-group"><label for="zenxVideoFiles">Video files (MP4 or WebM)</label>';
+        $html .= '<input id="zenxVideoFiles" class="form-control" type="file" name="zenx_video_files[]" accept="video/mp4,video/webm,.mp4,.webm" multiple></div>';
+        $html .= '<div class="form-group"><label for="zenxVideoUploadTitle">Title for uploaded video(s) <span class="text-muted">(optional; file name is used if blank)</span></label>';
+        $html .= '<input id="zenxVideoUploadTitle" class="form-control" type="text" maxlength="255"></div>';
+        $html .= '<div class="form-group"><label for="zenxVideoUploadPoster">Poster image for uploaded video(s) <span class="text-muted">(optional JPG/PNG/WebP)</span></label>';
+        $html .= '<input id="zenxVideoUploadPoster" class="form-control" type="file" accept="image/jpeg,image/png,image/webp"></div>';
+        $html .= '<button type="button" class="btn btn-primary zenx-video-upload">Upload selected videos</button>';
         $html .= '<hr><h5>Add YouTube or Vimeo video</h5>';
-        $html .= '<div class="form-group"><label for="jnsVideoUrl">Video URL</label>';
-        $html .= '<input id="jnsVideoUrl" class="form-control" type="url" placeholder="https://www.youtube.com/watch?v=... or https://vimeo.com/..."></div>';
-        $html .= '<div class="form-group"><label for="jnsVideoUrlTitle">Title <span class="text-muted">(optional)</span></label>';
-        $html .= '<input id="jnsVideoUrlTitle" class="form-control" type="text" maxlength="255"></div>';
-        $html .= '<div class="form-group"><label for="jnsVideoUrlPoster">Poster image <span class="text-muted">(optional; YouTube thumbnail is used automatically)</span></label>';
-        $html .= '<input id="jnsVideoUrlPoster" class="form-control" type="file" accept="image/jpeg,image/png,image/webp"></div>';
-        $html .= '<button type="button" class="btn btn-default jns-video-add-url">Add video link</button>';
+        $html .= '<div class="form-group"><label for="zenxVideoUrl">Video URL</label>';
+        $html .= '<input id="zenxVideoUrl" class="form-control" type="url" placeholder="https://www.youtube.com/watch?v=... or https://vimeo.com/..."></div>';
+        $html .= '<div class="form-group"><label for="zenxVideoUrlTitle">Title <span class="text-muted">(optional)</span></label>';
+        $html .= '<input id="zenxVideoUrlTitle" class="form-control" type="text" maxlength="255"></div>';
+        $html .= '<div class="form-group"><label for="zenxVideoUrlPoster">Poster image <span class="text-muted">(optional; YouTube thumbnail is used automatically)</span></label>';
+        $html .= '<input id="zenxVideoUrlPoster" class="form-control" type="file" accept="image/jpeg,image/png,image/webp"></div>';
+        $html .= '<button type="button" class="btn btn-default zenx-video-add-url">Add video link</button>';
         $html .= '</div>';
         $html .= self::renderScript();
         return $html;
@@ -378,16 +382,16 @@ class JnsProductVideosManager
             $poster = self::posterUrl($row);
             $html .= '<tr data-video-id="' . $id . '">';
             $html .= '<td>' . ($poster !== '' ? '<img src="' . self::e($poster) . '" alt="" style="width:96px;height:64px;object-fit:cover;border-radius:4px">' : '<span class="text-muted">No poster</span>');
-            $html .= '<div style="margin-top:.35rem"><label class="small">Replace poster <input class="jns-video-poster-file" type="file" accept="image/jpeg,image/png,image/webp"></label></div></td>';
+            $html .= '<div style="margin-top:.35rem"><label class="small">Replace poster <input class="zenx-video-poster-file" type="file" accept="image/jpeg,image/png,image/webp"></label></div></td>';
             $html .= '<td><strong>' . strtoupper($type) . '</strong><br><a href="' . self::e(self::previewUrl($row)) . '" target="_blank" rel="noopener">Preview</a>';
             if (!empty($row['original_filename'])) $html .= '<br><span class="small text-muted">' . self::e($row['original_filename']) . '</span>';
             if (!empty($row['file_size'])) $html .= '<br><span class="small text-muted">' . number_format((int)$row['file_size'] / 1048576, 2) . ' MB</span>';
             $html .= '</td>';
-            $html .= '<td><input class="form-control jns-video-title" type="text" maxlength="255" value="' . self::e($row['title'] ?? '') . '" placeholder="Video title"></td>';
-            $html .= '<td><input class="form-control jns-video-sort" type="number" step="1" value="' . (int)($row['sort_order'] ?? 0) . '"></td>';
-            $html .= '<td><label><input class="jns-video-status" type="checkbox" value="1"' . ((int)($row['status'] ?? 1) ? ' checked' : '') . '> Show</label></td>';
-            $html .= '<td><button type="button" class="btn btn-xs btn-primary jns-video-save">Save</button> ';
-            $html .= '<button type="button" class="btn btn-xs btn-danger jns-video-delete">Delete</button></td></tr>';
+            $html .= '<td><input class="form-control zenx-video-title" type="text" maxlength="255" value="' . self::e($row['title'] ?? '') . '" placeholder="Video title"></td>';
+            $html .= '<td><input class="form-control zenx-video-sort" type="number" step="1" value="' . (int)($row['sort_order'] ?? 0) . '"></td>';
+            $html .= '<td><label><input class="zenx-video-status" type="checkbox" value="1"' . ((int)($row['status'] ?? 1) ? ' checked' : '') . '> Show</label></td>';
+            $html .= '<td><button type="button" class="btn btn-xs btn-primary zenx-video-save">Save</button> ';
+            $html .= '<button type="button" class="btn btn-xs btn-danger zenx-video-delete">Delete</button></td></tr>';
         }
         return $html . '</tbody></table></div>';
     }
@@ -397,11 +401,11 @@ class JnsProductVideosManager
         return <<<'HTML'
 <script>
 (function () {
-  var root = document.getElementById('jnsProductVideos');
+  var root = document.getElementById('zenxProductVideos');
   if (!root || root.dataset.bound) return;
   root.dataset.bound = '1';
-  var endpoint = 'index.php?cmd=jns_product_videos';
-  var message = root.querySelector('.jns-video-message');
+  var endpoint = 'index.php?cmd=zenx_product_videos';
+  var message = root.querySelector('.zenx-video-message');
   function show(text, ok) {
     message.innerHTML = '<div class="alert alert-' + (ok ? 'success' : 'danger') + '">' + text.replace(/[&<>"']/g, function (c) {
       return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c];
@@ -415,7 +419,7 @@ class JnsProductVideosManager
       .then(function (response) { return response.json(); })
       .then(function (data) {
         if (!data.success) throw new Error(data.message || 'Video update failed.');
-        if (data.list_html) root.querySelector('.jns-video-list').innerHTML = data.list_html;
+        if (data.list_html) root.querySelector('.zenx-video-list').innerHTML = data.list_html;
         show(data.message || 'Saved.', true);
         return data;
       })
@@ -426,46 +430,46 @@ class JnsProductVideosManager
     var button = event.target.closest('button');
     if (!button || !root.contains(button)) return;
     var form = new FormData();
-    if (button.classList.contains('jns-video-upload')) {
-      var files = root.querySelector('#jnsVideoFiles').files;
+    if (button.classList.contains('zenx-video-upload')) {
+      var files = root.querySelector('#zenxVideoFiles').files;
       if (!files.length) { show('Choose at least one MP4 or WebM file.', false); return; }
       form.append('action', 'upload');
       Array.prototype.forEach.call(files, function (file) { form.append('video_files[]', file); });
-      form.append('title', root.querySelector('#jnsVideoUploadTitle').value);
-      var poster = root.querySelector('#jnsVideoUploadPoster').files[0];
+      form.append('title', root.querySelector('#zenxVideoUploadTitle').value);
+      var poster = root.querySelector('#zenxVideoUploadPoster').files[0];
       if (poster) form.append('poster_file', poster);
       send(form, button).then(function () {
-        root.querySelector('#jnsVideoFiles').value = '';
-        root.querySelector('#jnsVideoUploadPoster').value = '';
+        root.querySelector('#zenxVideoFiles').value = '';
+        root.querySelector('#zenxVideoUploadPoster').value = '';
       });
-    } else if (button.classList.contains('jns-video-add-url')) {
+    } else if (button.classList.contains('zenx-video-add-url')) {
       form.append('action', 'add_url');
-      form.append('video_url', root.querySelector('#jnsVideoUrl').value);
-      form.append('title', root.querySelector('#jnsVideoUrlTitle').value);
-      var urlPoster = root.querySelector('#jnsVideoUrlPoster').files[0];
+      form.append('video_url', root.querySelector('#zenxVideoUrl').value);
+      form.append('title', root.querySelector('#zenxVideoUrlTitle').value);
+      var urlPoster = root.querySelector('#zenxVideoUrlPoster').files[0];
       if (urlPoster) form.append('poster_file', urlPoster);
       send(form, button).then(function () {
-        root.querySelector('#jnsVideoUrl').value = '';
-        root.querySelector('#jnsVideoUrlTitle').value = '';
-        root.querySelector('#jnsVideoUrlPoster').value = '';
+        root.querySelector('#zenxVideoUrl').value = '';
+        root.querySelector('#zenxVideoUrlTitle').value = '';
+        root.querySelector('#zenxVideoUrlPoster').value = '';
       });
-    } else if (button.classList.contains('jns-video-save') || button.classList.contains('jns-video-delete')) {
+    } else if (button.classList.contains('zenx-video-save') || button.classList.contains('zenx-video-delete')) {
       var row = button.closest('[data-video-id]');
       form.append('video_id', row.dataset.videoId);
-      if (button.classList.contains('jns-video-delete')) {
+      if (button.classList.contains('zenx-video-delete')) {
         if (!window.confirm('Delete this product video?')) return;
         form.append('action', 'delete');
       } else {
         form.append('action', 'update');
-        form.append('title', row.querySelector('.jns-video-title').value);
-        form.append('sort_order', row.querySelector('.jns-video-sort').value);
-        form.append('status', row.querySelector('.jns-video-status').checked ? '1' : '0');
+        form.append('title', row.querySelector('.zenx-video-title').value);
+        form.append('sort_order', row.querySelector('.zenx-video-sort').value);
+        form.append('status', row.querySelector('.zenx-video-status').checked ? '1' : '0');
       }
       send(form, button);
     }
   });
   root.addEventListener('change', function (event) {
-    if (!event.target.classList.contains('jns-video-poster-file') || !event.target.files.length) return;
+    if (!event.target.classList.contains('zenx-video-poster-file') || !event.target.files.length) return;
     var row = event.target.closest('[data-video-id]');
     var form = new FormData();
     form.append('action', 'poster');
