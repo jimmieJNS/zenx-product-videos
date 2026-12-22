@@ -11,12 +11,17 @@ page to the profiles that can already edit products.
 
 ## Use
 
-On the admin product edit page, upload MP4/WebM files (up to 10 at a
-time, size limit from Configuration > zenX Product Videos) or add
-YouTube/Vimeo links, with optional titles and poster images. Set sort
-order and status per video; changes save immediately, no need to save
-the whole product. Turning off "Enable Product Videos in Catalog"
-hides videos storefront-wide without deleting them.
+On the admin product edit page, use the Product Videos panel tabs:
+Videos (search, expand/collapse, one card per video), Upload
+(MP4/WebM files, up to 10 at a time, size limit from
+Configuration > zenX Product Videos), Add Link (YouTube/Vimeo), and
+Help & Settings. Set title, sort order, poster and Show status per
+video card; changes save immediately, no need to save the whole
+product, and the sticky save bar warns about unsaved edits.
+Tools > zenX Product Videos is a read-only overview (Overview /
+Add Videos / Settings & Help tabs). Turning off "Enable Product
+Videos in Catalog" hides videos storefront-wide without deleting
+them.
 
 ## Uninstall
 
@@ -24,6 +29,14 @@ Admin > Modules > Plugin Manager > uninstall. Video data and uploaded
 files are kept on uninstall. For complete removal, drop the
 `zenx_products_videos` table, delete the uploaded video/poster files,
 then delete `zc_plugins/ZenxProductVideos/`.
+
+## Upgrading from v1.0.3
+
+v1.0.4 is an admin-layout-only release (tabs, cards/badges, search,
+expand/collapse, sticky save bar with unsaved warning, dark/light).
+Upload `zc_plugins/ZenxProductVideos/v1.0.4/`, upgrade in
+Admin > Modules > Plugin Manager, then delete the old v1.0.3
+folder. Configuration, settings and video data are unchanged.
 
 ## Upgrading from v1.0.2 or earlier (plugin renamed in v1.0.3)
 

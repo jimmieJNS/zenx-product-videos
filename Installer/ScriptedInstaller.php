@@ -50,7 +50,7 @@ class ScriptedInstaller extends ScriptedInstallBase
         }
         $this->addConfigurationKey('PRODUCT_VIDEOS_VERSION', [
             'configuration_title' => 'Product Videos Version',
-            'configuration_value' => 'v1.0.3',
+            'configuration_value' => 'v1.0.4',
             'configuration_description' => 'zenX Product Videos plugin version (set by the plugin, not editable).',
             'configuration_group_id' => 61,
             'sort_order' => 0,
@@ -75,7 +75,7 @@ class ScriptedInstaller extends ScriptedInstallBase
         // overwrite existing keys): current version + renderable
         // set_functions, preserving the admin's status choice.
         $db->Execute("UPDATE " . TABLE_CONFIGURATION . "
-            SET configuration_value = 'v1.0.3',
+            SET configuration_value = 'v1.0.4',
                 set_function = 'zen_cfg_product_videos_version_display(',
                 configuration_group_id = 61, sort_order = 0
             WHERE configuration_key = 'PRODUCT_VIDEOS_VERSION'");

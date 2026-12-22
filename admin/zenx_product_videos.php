@@ -32,13 +32,161 @@ function zenx_video_json(bool $success, string $message, int $productsId = 0, in
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     // Direct visit (e.g. Tools menu): videos are managed per product.
+    // Layout only (Jimmie style): tabs, cards/badges, search,
+    // expand/collapse, dark/light. No settings are edited here.
     header('Content-Type: text/html; charset=utf-8');
-    echo '<!doctype html><html><head><meta charset="utf-8"><title>zenX Product Videos</title></head><body style="font-family:sans-serif;padding:24px;color:#222;background:#fff">'
-        . '<h1>zenX Product Videos</h1><p>Product Videos are managed on each product\'s edit page: '
-        . 'Catalog &gt; Categories/Products &gt; edit a product, then use the Product Videos panel to add '
-        . 'YouTube/Vimeo links or upload MP4/WebM files.</p>'
-        . '<p>Settings (enable in catalog, maximum upload size) are under Configuration &gt; zenX Product Videos.</p>'
-        . '</body></html>';
+    $zpvCounts = null;
+    try {
+        $zpvCounts = ZenxProductVideosManager::counts();
+    } catch (Throwable $e) {
+        $zpvCounts = null;
+    }
+    $zpvVersion = defined('PRODUCT_VIDEOS_VERSION') ? (string)PRODUCT_VIDEOS_VERSION : 'v1.0.4';
+    $zpvEnabled = !defined('PRODUCT_VIDEOS_STATUS') || (string)PRODUCT_VIDEOS_STATUS === 'true';
+    $zpvMaxMb = round(ZenxProductVideosManager::maxVideoBytes() / 1048576);
+    $zpvE = static function ($value): string {
+        return htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
+    };
+    ?>
+<!doctype html>
+<html <?php echo HTML_PARAMS; ?>>
+<head>
+<?php require DIR_WS_INCLUDES . 'admin_html_head.php'; ?>
+<?php echo ZenxProductVideosManager::styles(); ?>
+</head>
+<body>
+<?php require DIR_WS_INCLUDES . 'header.php'; ?>
+<div class="container-fluid zpv no-js" id="zenxProductVideosAdmin">
+<h1>zenX Product Videos</h1>
+<p class="zpv-sub">Multiple videos per product: MP4/WebM uploads and YouTube/Vimeo links, with titles, poster images, sort order and show/hide. Videos are managed on each product's edit page.</p>
+<div class="zpv-chips">
+<span class="zpv-chip">Version: <?php echo $zpvE($zpvVersion); ?></span>
+<?php if ($zpvCounts !== null) { ?>
+<span class="zpv-chip">Videos: <?php echo (int)$zpvCounts['total']; ?></span>
+<span class="zpv-chip zpv-good">Shown: <?php echo (int)$zpvCounts['shown']; ?></span>
+<span class="zpv-chip">Products with videos: <?php echo (int)$zpvCounts['products']; ?></span>
+<?php } ?>
+<span class="zpv-chip <?php echo $zpvEnabled ? 'zpv-good' : 'zpv-bad'; ?>">Catalog: <?php echo $zpvEnabled ? 'ON' : 'OFF'; ?></span>
+<span class="zpv-chip">Upload limit: <?php echo (int)$zpvMaxMb; ?> MB each</span>
+</div>
+<nav class="zpv-tabs" role="tablist" aria-label="Product Videos sections">
+<button type="button" class="zpv-tab active" data-zpv-tab="zpv-overview" role="tab" aria-selected="true">Overview</button>
+<button type="button" class="zpv-tab" data-zpv-tab="zpv-add" role="tab" aria-selected="false">Add Videos</button>
+<button type="button" class="zpv-tab" data-zpv-tab="zpv-settings" role="tab" aria-selected="false">Settings &amp; Help</button>
+</nav>
+<div class="zpv-toolbar">
+<div class="zpv-grow"><label for="zpvPageSearch">Search this page</label>
+<input type="search" id="zpvPageSearch" class="form-control" placeholder="Try: upload, youtube, poster, sort, settings, limit"></div>
+<div><button type="button" class="btn btn-default" id="zpvPageExpandAll">Expand all</button>
+<button type="button" class="btn btn-default" id="zpvPageCollapseAll">Collapse all</button></div>
+</div>
+
+<div class="zpv-panel active" id="zpv-overview">
+<details class="zpv-section" open><summary>Where videos are managed</summary><div class="zpv-rows">
+<div class="zpv-row" data-search="product edit panel catalog categories"><div><label>Per product</label><div class="zpv-help">There is no central video list to edit here.</div></div>
+<div>Go to <strong>Catalog &gt; Categories/Products</strong>, edit a product, then use the <strong>Product Videos</strong> panel: Videos / Upload / Add Link / Help &amp; Settings tabs.</div></div>
+<div class="zpv-row" data-search="save immediately product"><div><label>Saving</label><div class="zpv-help">No need to save the whole product.</div></div>
+<div>Changes in the panel save immediately: Save on a video card, Upload selected videos, or Add video link.</div></div>
+</div></details>
+<details class="zpv-section" open><summary>At a glance</summary><div class="zpv-rows">
+<div class="zpv-row" data-search="count total shown products"><div><label>Videos</label><div class="zpv-help">Across the whole catalog.</div></div>
+<div><?php if ($zpvCounts !== null) { ?><span class="zpv-badge"><?php echo (int)$zpvCounts['total']; ?> total</span> <span class="zpv-badge zpv-good"><?php echo (int)$zpvCounts['shown']; ?> shown</span> <span class="zpv-badge"><?php echo (int)$zpvCounts['products']; ?> products</span><?php } else { ?>Counts unavailable right now.<?php } ?></div></div>
+<div class="zpv-row" data-search="catalog on off enable status"><div><label>Show in catalog</label><div class="zpv-help">Turning this off hides every video without deleting any.</div></div>
+<div><span class="zpv-badge <?php echo $zpvEnabled ? 'zpv-good' : 'zpv-bad'; ?>"><?php echo $zpvEnabled ? 'ON' : 'OFF'; ?></span></div></div>
+</div></details>
+</div>
+
+<div class="zpv-panel" id="zpv-add">
+<details class="zpv-section" open><summary>Upload MP4/WebM files</summary><div class="zpv-rows">
+<div class="zpv-row" data-search="upload mp4 webm files limit size"><div><label>Upload tab</label><div class="zpv-help">On the product edit page.</div></div>
+<div>Pick up to <?php echo (int)ZenxProductVideosManager::MAX_FILES; ?> MP4/WebM files at a time, <?php echo (int)$zpvMaxMb; ?> MB each, with an optional title and poster image, then press <strong>Upload selected videos</strong>.</div></div>
+</div></details>
+<details class="zpv-section" open><summary>Add a YouTube or Vimeo link</summary><div class="zpv-rows">
+<div class="zpv-row" data-search="youtube vimeo link url add"><div><label>Add Link tab</label><div class="zpv-help">On the product edit page.</div></div>
+<div>Paste the YouTube or Vimeo URL, add an optional title and poster, then press <strong>Add video link</strong>. YouTube thumbnails are used automatically when no poster is set.</div></div>
+<div class="zpv-row" data-search="poster image replace thumbnail"><div><label>Posters</label><div class="zpv-help">JPG, PNG or WebP.</div></div>
+<div>Replace a poster from its video card on the Videos tab; picking the image saves it right away.</div></div>
+<div class="zpv-row" data-search="sort order show hide delete"><div><label>Order, show/hide, delete</label><div class="zpv-help">Per video card.</div></div>
+<div>Lower sort numbers show first. Untick <strong>Show</strong> and Save to hide a video without deleting it. Delete asks first.</div></div>
+</div></details>
+</div>
+
+<div class="zpv-panel" id="zpv-settings">
+<details class="zpv-section" open><summary>Settings</summary><div class="zpv-rows">
+<div class="zpv-row" data-search="settings configuration enable catalog status"><div><label>Enable Product Videos in Catalog</label><div class="zpv-help">Read-only here.</div></div>
+<div><span class="zpv-badge <?php echo $zpvEnabled ? 'zpv-good' : 'zpv-bad'; ?>"><?php echo $zpvEnabled ? 'true (ON)' : 'false (OFF)'; ?></span></div></div>
+<div class="zpv-row" data-search="settings configuration maximum upload size mb limit"><div><label>Maximum Uploaded Product Video Size (MB)</label><div class="zpv-help">The PHP upload limits must be at least this large.</div></div>
+<div><span class="zpv-badge"><?php echo (int)$zpvMaxMb; ?> MB</span></div></div>
+<div class="zpv-row" data-search="settings configuration where edit change"><div><label>Where to change settings</label><div class="zpv-help">Nothing is saved from this page.</div></div>
+<div><strong>Configuration &gt; zenX Product Videos</strong></div></div>
+<div class="zpv-row" data-search="version plugin"><div><label>Version</label><div class="zpv-help">Set by the plugin, not editable.</div></div>
+<div><span class="zpv-badge"><?php echo $zpvE($zpvVersion); ?></span></div></div>
+</div></details>
+<details class="zpv-section" open><summary>Help</summary><div class="zpv-rows">
+<div class="zpv-row" data-search="new product save first reopen"><div><label>New product?</label><div class="zpv-help">Videos attach to a saved product.</div></div>
+<div>Save the new product first, then reopen it to add videos.</div></div>
+<div class="zpv-row" data-search="unsaved warning leave page edits lost"><div><label>Unsaved edits</label><div class="zpv-help">The panel warns before you leave.</div></div>
+<div>If you edit a video card and leave without pressing Save, the panel shows an unsaved-changes warning.</div></div>
+</div></details>
+</div>
+
+<div class="zpv-savebar"><span class="zpv-help">Read-only overview: add and edit videos on each product's edit page; change settings under Configuration &gt; zenX Product Videos.</span></div>
+</div>
+<script>
+(function () {
+  var root = document.getElementById('zenxProductVideosAdmin');
+  if (!root) return;
+  root.classList.remove('no-js');
+  var tabs = root.querySelectorAll('.zpv-tab');
+  function showTab(id) {
+    tabs.forEach(function (t) {
+      var on = t.getAttribute('data-zpv-tab') === id;
+      t.classList.toggle('active', on);
+      t.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    root.querySelectorAll('.zpv-panel').forEach(function (p) { p.classList.toggle('active', p.id === id); });
+  }
+  tabs.forEach(function (t) {
+    t.addEventListener('click', function () { showTab(t.getAttribute('data-zpv-tab')); });
+  });
+  var search = root.querySelector('#zpvPageSearch');
+  if (search) {
+    search.addEventListener('keydown', function (e) { if (e.key === 'Enter') e.preventDefault(); });
+    search.addEventListener('input', function () {
+      var q = search.value.trim().toLowerCase();
+      if (q) {
+        root.querySelectorAll('.zpv-panel').forEach(function (p) { p.classList.add('active'); });
+      }
+      root.querySelectorAll('.zpv-section').forEach(function (sec) {
+        var any = false;
+        sec.querySelectorAll('.zpv-row').forEach(function (row) {
+          var hit = !q || ((row.getAttribute('data-search') || '') + ' ' + row.textContent.toLowerCase()).indexOf(q) > -1;
+          row.style.display = hit ? '' : 'none';
+          if (hit) any = true;
+        });
+        sec.style.display = any ? '' : 'none';
+        if (q && any) sec.open = true;
+      });
+      if (!q) {
+        var current = root.querySelector('.zpv-tab.active');
+        if (current) showTab(current.getAttribute('data-zpv-tab'));
+      }
+    });
+  }
+  var expand = root.querySelector('#zpvPageExpandAll');
+  var collapse = root.querySelector('#zpvPageCollapseAll');
+  if (expand) expand.addEventListener('click', function () {
+    root.querySelectorAll('.zpv-section').forEach(function (s) { s.open = true; });
+  });
+  if (collapse) collapse.addEventListener('click', function () {
+    root.querySelectorAll('.zpv-section').forEach(function (s) { s.open = false; });
+  });
+})();
+</script>
+<?php require DIR_WS_INCLUDES . 'footer.php'; ?>
+</body>
+</html>
+    <?php
     require DIR_WS_INCLUDES . 'application_bottom.php';
     exit;
 }
