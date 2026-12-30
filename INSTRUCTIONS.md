@@ -34,7 +34,7 @@ then delete `zc_plugins/ZenxProductVideos/`.
 
 v1.0.4 is an admin-layout-only release (tabs, cards/badges, search,
 expand/collapse, sticky save bar with unsaved warning, dark/light).
-Upload `zc_plugins/ZenxProductVideos/v1.0.5/`, upgrade in
+Upload `zc_plugins/ZenxProductVideos/v1.0.6/`, upgrade in
 Admin > Modules > Plugin Manager, then delete the old v1.0.3
 folder. Configuration, settings and video data are unchanged.
 
@@ -45,3 +45,9 @@ v1.0.3 ships under the new plugin folder `ZenxProductVideos` (earlier releases u
 ## Compatibility and changelog
 
 - **v1.0.5 (2026-12-23):** Zen Cart **2.0.0 through 2.2.3**, PHP 8.0 or later (Zen Cart 2.2.x itself requires PHP 8.2+). Installer compatibility for Zen Cart 2.0.0/2.0.1 (ScriptedInstallHelpers arrived in 2.0.1 and the configuration-group signature changed in 2.1.0). No settings, data or feature changes.
+
+
+## v1.0.6 (2026-12-30)
+
+- Direct-access guards: opening a plugin PHP file by its web address now shows "Illegal Access" instead of a server error.
+- Uninstall now removes the plugin's Configuration section once its settings are deleted (a shared section is kept while another plugin still uses it), so no empty section is left behind.

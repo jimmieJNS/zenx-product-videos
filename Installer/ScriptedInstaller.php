@@ -1,4 +1,5 @@
 <?php
+if (!defined('IS_ADMIN_FLAG') && PHP_SAPI !== 'cli') { die('Illegal Access'); }
 /** @license GNU General Public License v2.0 (GPL-2.0) — see LICENSE */
 use Zencart\PluginSupport\ScriptedInstaller as ScriptedInstallBase;
 
@@ -88,7 +89,7 @@ class ScriptedInstaller extends ScriptedInstallBase
         }
         $this->zenxAddConfigurationKey('PRODUCT_VIDEOS_VERSION', [
             'configuration_title' => 'Product Videos Version',
-            'configuration_value' => 'v1.0.5',
+            'configuration_value' => 'v1.0.6',
             'configuration_description' => 'zenX Product Videos plugin version (set by the plugin, not editable).',
             'configuration_group_id' => 61,
             'sort_order' => 0,
@@ -113,7 +114,7 @@ class ScriptedInstaller extends ScriptedInstallBase
         // overwrite existing keys): current version + renderable
         // set_functions, preserving the admin's status choice.
         $db->Execute("UPDATE " . TABLE_CONFIGURATION . "
-            SET configuration_value = 'v1.0.5',
+            SET configuration_value = 'v1.0.6',
                 set_function = 'zen_cfg_product_videos_version_display(',
                 configuration_group_id = 61, sort_order = 0
             WHERE configuration_key = 'PRODUCT_VIDEOS_VERSION'");
@@ -249,13 +250,50 @@ class ScriptedInstaller extends ScriptedInstallBase
         $this->zenxEnsureSettings();
         parent::executeUpgrade($oldVersion);
     }
+    /** Remove this plugin's Configuration section once its keys are
+     *  gone. Only deletes the group row when no configuration rows
+     *  remain in it, so a shared group (e.g. the common "zenX"
+     *  group) survives while another plugin still uses it. */
+    private function zenxDeleteEmptyConfigurationGroup(string $title): void
+    {
+        global $db;
+        $prefix = defined('DB_PREFIX') ? (string)DB_PREFIX : '';
+        $groupTable = defined('TABLE_CONFIGURATION_GROUP')
+            ? TABLE_CONFIGURATION_GROUP : $prefix . 'configuration_group';
+        $configTable = defined('TABLE_CONFIGURATION')
+            ? TABLE_CONFIGURATION : $prefix . 'configuration';
+        $db->Execute("DELETE FROM " . $groupTable
+            . " WHERE configuration_group_title = '"
+            . $db->prepare_input($title) . "'"
+            . " AND NOT EXISTS (SELECT 1 FROM " . $configTable
+            . " WHERE " . $configTable . ".configuration_group_id = "
+            . $groupTable . ".configuration_group_id)");
+    }
+
+    /** Hide this plugin's Configuration section on uninstall while
+     *  keeping its setting values for a reinstall (documented in
+     *  README/INSTRUCTIONS, with purge SQL there). */
+    private function zenxHideConfigurationGroup(string $title): void
+    {
+        global $db;
+        $prefix = defined('DB_PREFIX') ? (string)DB_PREFIX : '';
+        $groupTable = defined('TABLE_CONFIGURATION_GROUP')
+            ? TABLE_CONFIGURATION_GROUP : $prefix . 'configuration_group';
+        $db->Execute("UPDATE " . $groupTable . " SET visible = 0"
+            . " WHERE configuration_group_title = '"
+            . $db->prepare_input($title) . "'");
+    }
+
+
 
     protected function executeUninstall()
     {
         // Keep zenx_products_videos data and uploaded files on uninstall so the
         // legacy 339 YouTube mappings can never be lost by removing the UI.
         zen_deregister_admin_pages(['toolsZenxProductVideos']);
-        $this->zenxDeleteConfigurationKeys(['ZENX_PRODUCT_VIDEOS_MAX_MB', 'JNS_PRODUCT_VIDEOS_MAX_MB']);
+        $this->zenxDeleteConfigurationKeys(['ZENX_PRODUCT_VIDEOS_MAX_MB', 'JNS_PRODUCT_VIDEOS_MAX_MB',
+            'PRODUCT_VIDEOS_VERSION', 'PRODUCT_VIDEOS_STATUS']);
+        $this->zenxDeleteEmptyConfigurationGroup('zenX Product Videos');
         parent::executeUninstall();
     }
 }

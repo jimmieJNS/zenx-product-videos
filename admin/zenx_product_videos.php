@@ -1,4 +1,5 @@
 <?php
+if (!defined('IS_ADMIN_FLAG') && !is_file('includes/application_top.php')) { die('Illegal Access'); }
 /** @license GNU General Public License v2.0 (GPL-2.0) — see LICENSE */
 /** Authenticated JSON endpoint for the zenX product-video manager. */
 require 'includes/application_top.php';
