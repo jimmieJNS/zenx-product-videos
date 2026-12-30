@@ -5,6 +5,44 @@ use Zencart\PluginSupport\ScriptedInstaller as ScriptedInstallBase;
 class ScriptedInstaller extends ScriptedInstallBase
 {
 
+    /** ScriptedInstallHelpers (addConfigurationKey/deleteConfigurationKeys)
+     *  arrived in Zen Cart 2.0.1; on 2.0.0 do the same work directly. */
+    private function zenxAddConfigurationKey(string $key, array $properties): void
+    {
+        if (method_exists($this, 'addConfigurationKey')) {
+            $this->addConfigurationKey($key, $properties);
+            return;
+        }
+        global $db;
+        $configTable = defined('TABLE_CONFIGURATION') ? TABLE_CONFIGURATION
+            : (defined('DB_PREFIX') ? (string)DB_PREFIX : '') . 'configuration';
+        $exists = $db->Execute("SELECT configuration_id FROM " . $configTable
+            . " WHERE configuration_key = '" . $db->prepare_input($key) . "' LIMIT 1");
+        if (!$exists->EOF) return;
+        $data = ['configuration_key' => $key, 'date_added' => 'now()'];
+        foreach (['configuration_title', 'configuration_value', 'configuration_description',
+                  'configuration_group_id', 'sort_order', 'use_function', 'set_function',
+                  'val_function'] as $field) {
+            if (isset($properties[$field])) $data[$field] = $properties[$field];
+        }
+        zen_db_perform($configTable, $data);
+    }
+
+    private function zenxDeleteConfigurationKeys(array $keys): void
+    {
+        if (method_exists($this, 'deleteConfigurationKeys')) {
+            $this->deleteConfigurationKeys($keys);
+            return;
+        }
+        if (empty($keys)) return;
+        global $db;
+        $configTable = defined('TABLE_CONFIGURATION') ? TABLE_CONFIGURATION
+            : (defined('DB_PREFIX') ? (string)DB_PREFIX : '') . 'configuration';
+        $list = implode("','", array_map(static fn ($v) => $db->prepare_input((string)$v), $keys));
+        $db->Execute("DELETE FROM " . $configTable
+            . " WHERE configuration_key IN ('" . $list . "')");
+    }
+
     /** Rename legacy (pre-zenx_) tables to zenx_ names, preserving data.
      *  Runs on install/upgrade before schema creation. If both legacy and
      *  zenx_ tables exist, nothing is renamed or dropped. */
@@ -48,15 +86,15 @@ class ScriptedInstaller extends ScriptedInstallBase
                 SET configuration_group_title = 'zenX Product Videos', visible = 1
                 WHERE configuration_group_id = 61");
         }
-        $this->addConfigurationKey('PRODUCT_VIDEOS_VERSION', [
+        $this->zenxAddConfigurationKey('PRODUCT_VIDEOS_VERSION', [
             'configuration_title' => 'Product Videos Version',
-            'configuration_value' => 'v1.0.4',
+            'configuration_value' => 'v1.0.5',
             'configuration_description' => 'zenX Product Videos plugin version (set by the plugin, not editable).',
             'configuration_group_id' => 61,
             'sort_order' => 0,
             'set_function' => 'zen_cfg_product_videos_version_display(',
         ]);
-        $this->addConfigurationKey('PRODUCT_VIDEOS_STATUS', [
+        $this->zenxAddConfigurationKey('PRODUCT_VIDEOS_STATUS', [
             'configuration_title' => 'Enable Product Videos in Catalog',
             'configuration_value' => 'true',
             'configuration_description' => 'Show product videos in the catalog gallery. Set to false to hide all product videos without deleting them.',
@@ -64,7 +102,7 @@ class ScriptedInstaller extends ScriptedInstallBase
             'sort_order' => 1,
             'set_function' => "zen_cfg_select_option(array('true', 'false'), ",
         ]);
-        $this->addConfigurationKey('ZENX_PRODUCT_VIDEOS_MAX_MB', [
+        $this->zenxAddConfigurationKey('ZENX_PRODUCT_VIDEOS_MAX_MB', [
             'configuration_title' => 'Maximum Uploaded Product Video Size (MB)',
             'configuration_value' => '200',
             'configuration_description' => 'Maximum size for each MP4/WebM product video uploaded from the product edit page. The PHP upload limits must be at least this large.',
@@ -75,7 +113,7 @@ class ScriptedInstaller extends ScriptedInstallBase
         // overwrite existing keys): current version + renderable
         // set_functions, preserving the admin's status choice.
         $db->Execute("UPDATE " . TABLE_CONFIGURATION . "
-            SET configuration_value = 'v1.0.4',
+            SET configuration_value = 'v1.0.5',
                 set_function = 'zen_cfg_product_videos_version_display(',
                 configuration_group_id = 61, sort_order = 0
             WHERE configuration_key = 'PRODUCT_VIDEOS_VERSION'");
@@ -217,7 +255,7 @@ class ScriptedInstaller extends ScriptedInstallBase
         // Keep zenx_products_videos data and uploaded files on uninstall so the
         // legacy 339 YouTube mappings can never be lost by removing the UI.
         zen_deregister_admin_pages(['toolsZenxProductVideos']);
-        $this->deleteConfigurationKeys(['ZENX_PRODUCT_VIDEOS_MAX_MB', 'JNS_PRODUCT_VIDEOS_MAX_MB']);
+        $this->zenxDeleteConfigurationKeys(['ZENX_PRODUCT_VIDEOS_MAX_MB', 'JNS_PRODUCT_VIDEOS_MAX_MB']);
         parent::executeUninstall();
     }
 }

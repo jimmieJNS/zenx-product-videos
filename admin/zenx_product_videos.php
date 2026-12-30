@@ -41,7 +41,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     } catch (Throwable $e) {
         $zpvCounts = null;
     }
-    $zpvVersion = defined('PRODUCT_VIDEOS_VERSION') ? (string)PRODUCT_VIDEOS_VERSION : 'v1.0.4';
+    $zpvVersion = defined('PRODUCT_VIDEOS_VERSION') ? (string)PRODUCT_VIDEOS_VERSION : 'v1.0.5';
     $zpvEnabled = !defined('PRODUCT_VIDEOS_STATUS') || (string)PRODUCT_VIDEOS_STATUS === 'true';
     $zpvMaxMb = round(ZenxProductVideosManager::maxVideoBytes() / 1048576);
     $zpvE = static function ($value): string {

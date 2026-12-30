@@ -34,10 +34,14 @@ then delete `zc_plugins/ZenxProductVideos/`.
 
 v1.0.4 is an admin-layout-only release (tabs, cards/badges, search,
 expand/collapse, sticky save bar with unsaved warning, dark/light).
-Upload `zc_plugins/ZenxProductVideos/v1.0.4/`, upgrade in
+Upload `zc_plugins/ZenxProductVideos/v1.0.5/`, upgrade in
 Admin > Modules > Plugin Manager, then delete the old v1.0.3
 folder. Configuration, settings and video data are unchanged.
 
 ## Upgrading from v1.0.2 or earlier (plugin renamed in v1.0.3)
 
 v1.0.3 ships under the new plugin folder `ZenxProductVideos` (earlier releases used a different folder name). Upload `zc_plugins/ZenxProductVideos/v1.0.3/`, then install it in Admin > Modules > Plugin Manager. The installer migrates the old registration automatically: the old plugin entry and admin page are removed, admin-profile access moves to the new zenX Product Videos page, and stored setting helpers are rewritten to the new names. Configuration keys, tables, settings and data are unchanged, so no setup is lost. The stored configuration keys (including the maximum upload size) and the `zenx_products_videos` data are unchanged. After the new version shows as installed and enabled, delete the old plugin folder from `zc_plugins/`.
+
+## Compatibility and changelog
+
+- **v1.0.5 (2026-12-23):** Zen Cart **2.0.0 through 2.2.3**, PHP 8.0 or later (Zen Cart 2.2.x itself requires PHP 8.2+). Installer compatibility for Zen Cart 2.0.0/2.0.1 (ScriptedInstallHelpers arrived in 2.0.1 and the configuration-group signature changed in 2.1.0). No settings, data or feature changes.
